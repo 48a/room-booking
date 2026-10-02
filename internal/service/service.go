@@ -84,10 +84,25 @@ func (e *UnavailableError) Error() string {
 	return "room is unavailable"
 }
 
+// ValidationError reports a request the caller has to fix. Every other error
+// is treated as internal, so the transport layer must not expose its message.
+type ValidationError struct {
+	reason string
+}
+
+func (e *ValidationError) Error() string {
+	return e.reason
+}
+
+// NewValidationError builds a ValidationError with a caller facing reason.
+func NewValidationError(format string, args ...any) *ValidationError {
+	return &ValidationError{reason: fmt.Sprintf(format, args...)}
+}
+
 func (s *Service) CreateUser(ctx context.Context, user User) (User, error) {
 	user.Name = strings.TrimSpace(user.Name)
 	if user.Name == "" {
-		return user, errors.New("name is required")
+		return user, NewValidationError("name is required")
 	}
 
 	created, err := s.store.CreateUser(ctx, domain.User{Name: user.Name})
@@ -107,7 +122,7 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 func (s *Service) UpdateUser(ctx context.Context, id int64, user User) (User, error) {
 	user.Name = strings.TrimSpace(user.Name)
 	if user.Name == "" {
-		return user, errors.New("name is required")
+		return user, NewValidationError("name is required")
 	}
 
 	updated, err := s.store.UpdateUser(ctx, id, domain.User{Name: user.Name})
@@ -121,7 +136,7 @@ func (s *Service) DeleteUser(ctx context.Context, id int64) error {
 func (s *Service) CreateRoom(ctx context.Context, room Room) (Room, error) {
 	room.Name = strings.TrimSpace(room.Name)
 	if room.Name == "" || room.Capacity < 1 {
-		return room, errors.New("name and positive capacity are required")
+		return room, NewValidationError("name and positive capacity are required")
 	}
 
 	created, err := s.store.CreateRoom(ctx, domain.Room{Name: room.Name, Capacity: room.Capacity})
@@ -141,7 +156,7 @@ func (s *Service) ListRooms(ctx context.Context) ([]Room, error) {
 func (s *Service) UpdateRoom(ctx context.Context, id int64, room Room) (Room, error) {
 	room.Name = strings.TrimSpace(room.Name)
 	if room.Name == "" || room.Capacity < 1 {
-		return room, errors.New("name and positive capacity are required")
+		return room, NewValidationError("name and positive capacity are required")
 	}
 
 	updated, err := s.store.UpdateRoom(ctx, id, domain.Room{Name: room.Name, Capacity: room.Capacity})
@@ -166,10 +181,13 @@ func (s *Service) CreateBooking(ctx context.Context, input CreateBookingInput) (
 		return bookingFromDomain(booking), storeError(err)
 	}
 	if input.RoomID != nil {
+		if *input.RoomID < 1 {
+			return bookingFromDomain(booking), NewValidationError("room_id must be positive")
+		}
 		return s.createBookingForRoom(ctx, booking, *input.RoomID)
 	}
 	if input.Capacity == nil || *input.Capacity < 1 {
-		return bookingFromDomain(booking), errors.New("room_id or positive capacity is required")
+		return bookingFromDomain(booking), NewValidationError("room_id or positive capacity is required")
 	}
 
 	rooms, err := s.store.AvailableRooms(ctx, *input.Capacity, 0, booking.StartTime, booking.EndTime)
@@ -199,17 +217,25 @@ func (s *Service) createBookingForRoom(ctx context.Context, booking domain.Booki
 		return bookingFromDomain(created), storeError(err)
 	}
 
-	rooms, err := s.store.AvailableRooms(ctx, room.Capacity, roomID, booking.StartTime, booking.EndTime)
+	suggestion, err := s.suggestRoom(ctx, room.Capacity, roomID, booking.StartTime, booking.EndTime)
 	if err != nil {
-		return bookingFromDomain(booking), storeError(err)
-	}
-
-	var suggestion *Suggestion
-	if len(rooms) > 0 {
-		suggestion = &Suggestion{RoomID: rooms[0].ID, Start: booking.StartTime, End: booking.EndTime}
+		return bookingFromDomain(booking), err
 	}
 
 	return bookingFromDomain(booking), &UnavailableError{Suggestion: suggestion}
+}
+
+// suggestRoom reports the smallest room that fits capacity and is free for the
+// period, ignoring exceptID, so the caller can offer an alternative.
+func (s *Service) suggestRoom(ctx context.Context, capacity int, exceptID int64, start, end time.Time) (*Suggestion, error) {
+	rooms, err := s.store.AvailableRooms(ctx, capacity, exceptID, start, end)
+	if err != nil {
+		return nil, storeError(err)
+	}
+	if len(rooms) == 0 {
+		return nil, nil
+	}
+	return &Suggestion{RoomID: rooms[0].ID, Start: start, End: end}, nil
 }
 
 func (s *Service) GetBooking(ctx context.Context, id int64) (Booking, error) {
@@ -228,15 +254,28 @@ func (s *Service) UpdateBooking(ctx context.Context, id int64, booking Booking) 
 	if err := validBooking(domainBooking); err != nil {
 		return bookingFromDomain(domainBooking), err
 	}
+	if domainBooking.RoomID < 1 {
+		return bookingFromDomain(domainBooking), NewValidationError("room_id is required")
+	}
 	if _, err := s.store.GetUser(ctx, domainBooking.UserID); err != nil {
 		return bookingFromDomain(domainBooking), storeError(err)
 	}
-	if _, err := s.store.GetRoom(ctx, domainBooking.RoomID); err != nil {
+	room, err := s.store.GetRoom(ctx, domainBooking.RoomID)
+	if err != nil {
 		return bookingFromDomain(domainBooking), storeError(err)
 	}
 
 	updated, err := s.store.UpdateBooking(ctx, id, domainBooking)
-	return bookingFromDomain(updated), storeError(err)
+	if !errors.Is(err, domain.ErrBookingConflict) {
+		return bookingFromDomain(updated), storeError(err)
+	}
+
+	suggestion, err := s.suggestRoom(ctx, room.Capacity, domainBooking.RoomID, domainBooking.StartTime, domainBooking.EndTime)
+	if err != nil {
+		return bookingFromDomain(domainBooking), err
+	}
+
+	return bookingFromDomain(domainBooking), &UnavailableError{Suggestion: suggestion}
 }
 
 func (s *Service) DeleteBooking(ctx context.Context, id int64) error {
@@ -245,19 +284,27 @@ func (s *Service) DeleteBooking(ctx context.Context, id int64) error {
 
 func validBooking(booking domain.Booking) error {
 	if booking.UserID < 1 {
-		return errors.New("user_id is required")
+		return NewValidationError("user_id is required")
 	}
 	if booking.EndTime.IsZero() || booking.StartTime.IsZero() || !booking.EndTime.After(booking.StartTime) {
-		return fmt.Errorf("end_time must be after start_time")
+		return NewValidationError("end_time must be after start_time")
 	}
 	return nil
 }
 
+// storeError translates the store sentinels into the errors the transport layer
+// knows about. Every other error is left untouched and reported as internal.
 func storeError(err error) error {
-	if errors.Is(err, domain.ErrNotFound) {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, domain.ErrNotFound):
 		return ErrNotFound
+	case errors.Is(err, domain.ErrBookingConflict):
+		return &UnavailableError{}
+	default:
+		return err
 	}
-	return err
 }
 
 func userFromDomain(user domain.User) User {

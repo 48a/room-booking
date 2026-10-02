@@ -28,15 +28,17 @@ func main() {
 	defer stop()
 
 	if err = migrate.Up(cfg.DatabaseURL); err != nil {
-		log.Error().Err(err).Msg("migrations failed")
-		return
+		log.Fatal().Err(err).Msg("migrations failed")
 	}
 	log.Info().Msg("migrations applied")
 
-	store, err := repository.New(applicationContext, cfg.DatabaseURL)
+	store, err := repository.New(applicationContext, cfg.DatabaseURL, repository.Options{
+		MaxConnections: cfg.Database.MaxConnections,
+		ConnectTimeout: cfg.Database.ConnectTimeout,
+		QueryTimeout:   cfg.Database.QueryTimeout,
+	})
 	if err != nil {
-		log.Error().Err(err).Msg("database connection failed")
-		return
+		log.Fatal().Err(err).Msg("database connection failed")
 	}
 	defer store.Close()
 	router := api.NewRouter(service.New(store), log)
@@ -52,8 +54,7 @@ func main() {
 	select {
 	case <-applicationContext.Done():
 	case serveErr := <-serverErrors:
-		log.Error().Err(serveErr).Msg("server failed")
-		return
+		log.Fatal().Err(serveErr).Msg("server failed")
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

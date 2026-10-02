@@ -1,12 +1,15 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"room-booking/internal/service"
 
@@ -119,5 +122,138 @@ func TestCreateUserRejectsUnknownFields(t *testing.T) {
 
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+}
+
+// failingApplication lets a test decide what a single call returns.
+type failingApplication struct {
+	applicationStub
+	bookingsErr   error
+	usersErr      error
+	createUserErr error
+}
+
+func (a *failingApplication) CreateUser(context.Context, service.User) (service.User, error) {
+	return service.User{}, a.createUserErr
+}
+
+func (a *failingApplication) CreateBooking(context.Context, service.CreateBookingInput) (service.Booking, error) {
+	return service.Booking{}, a.bookingsErr
+}
+
+func (a *failingApplication) GetBooking(context.Context, int64) (service.Booking, error) {
+	return service.Booking{}, a.bookingsErr
+}
+
+func (a *failingApplication) GetUser(context.Context, int64) (service.User, error) {
+	return service.User{}, a.usersErr
+}
+
+func serveError(t *testing.T, application *failingApplication, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	var logs bytes.Buffer
+	router := NewRouter(application, zerolog.New(&logs))
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response := httptest.NewRecorder()
+
+	router.Handler().ServeHTTP(response, request)
+	if logs.Len() > 0 {
+		t.Logf("server log: %s", logs.String())
+	}
+	return response
+}
+
+func decodeError(t *testing.T, response *httptest.ResponseRecorder) errorResponse {
+	t.Helper()
+
+	var body errorResponse
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return body
+}
+
+const bookingBody = `{"user_id":1,"start_time":"2026-10-02T12:00:00Z","end_time":"2026-10-02T13:00:00Z","description":"meeting"}`
+
+func TestInternalFailureIsReportedAsServerError(t *testing.T) {
+	t.Parallel()
+
+	internal := errors.New("ERROR: relation \"bookings\" does not exist (SQLSTATE 42P01)")
+	response := serveError(t, &failingApplication{bookingsErr: internal}, http.MethodPost, "/api/bookings/", bookingBody)
+
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusInternalServerError)
+	}
+	body := decodeError(t, response)
+	if strings.Contains(body.Error, "SQLSTATE") {
+		t.Fatalf("error = %q, want the database detail to stay in the log", body.Error)
+	}
+	if body.Suggestion != nil {
+		t.Fatalf("suggestion = %#v, want none", body.Suggestion)
+	}
+}
+
+func TestValidationFailureIsReportedAsBadRequest(t *testing.T) {
+	t.Parallel()
+
+	validation := service.NewValidationError("name is required")
+	response := serveError(t, &failingApplication{createUserErr: validation}, http.MethodPost, "/api/users/", `{"name":""}`)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+	if got := decodeError(t, response).Error; got != "name is required" {
+		t.Fatalf("error = %q, want the validation reason", got)
+	}
+}
+
+func TestMissingResourceIsReportedAsNotFound(t *testing.T) {
+	t.Parallel()
+
+	response := serveError(t, &failingApplication{usersErr: service.ErrNotFound}, http.MethodGet, "/api/users/9", "")
+
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusNotFound)
+	}
+}
+
+func TestBookingConflictIsReportedWithSuggestion(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
+	unavailable := &service.UnavailableError{Suggestion: &service.Suggestion{
+		RoomID: 3,
+		Start:  start,
+		End:    start.Add(time.Hour),
+	}}
+
+	response := serveError(t, &failingApplication{bookingsErr: unavailable}, http.MethodPost, "/api/bookings/", bookingBody)
+
+	if response.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusConflict)
+	}
+	body := decodeError(t, response)
+	if body.Suggestion == nil {
+		t.Fatal("suggestion is missing")
+	}
+	if body.Suggestion.RoomID != 3 {
+		t.Fatalf("suggestion room = %d, want 3", body.Suggestion.RoomID)
+	}
+}
+
+func TestBookingConflictWithoutSuggestionOmitsTheField(t *testing.T) {
+	t.Parallel()
+
+	response := serveError(t, &failingApplication{bookingsErr: &service.UnavailableError{}}, http.MethodPost, "/api/bookings/", bookingBody)
+
+	if response.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusConflict)
+	}
+	if got := response.Body.String(); strings.Contains(got, "suggestion") {
+		t.Fatalf("body = %s, want no suggestion field", got)
 	}
 }

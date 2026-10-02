@@ -126,7 +126,8 @@ func (h *handler) logRequest(next http.Handler) http.Handler {
 func (h *handler) index(w http.ResponseWriter, _ *http.Request) {
 	page, err := web.ReadFile("web/index.html")
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		h.log.Error().Err(err).Msg("read index page")
+		writeError(w, http.StatusInternalServerError, errors.New("internal server error"))
 		return
 	}
 
@@ -138,7 +139,7 @@ func (h *handler) index(w http.ResponseWriter, _ *http.Request) {
 
 func (h *handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := h.application.ListUsers(r.Context())
-	respond(w, usersResponse(users), err)
+	respond(h.log, w, usersResponse(users), err)
 }
 
 func (h *handler) createUser(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +149,7 @@ func (h *handler) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user, err := h.application.CreateUser(r.Context(), service.User{Name: request.Name})
-	respondCreated(w, userResponseFromService(user), err)
+	respondCreated(h.log, w, userResponseFromService(user), err)
 }
 
 func (h *handler) getUser(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +159,7 @@ func (h *handler) getUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user, err := h.application.GetUser(r.Context(), id)
-	respond(w, userResponseFromService(user), err)
+	respond(h.log, w, userResponseFromService(user), err)
 }
 
 func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +173,7 @@ func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user, err := h.application.UpdateUser(r.Context(), id, service.User{Name: request.Name})
-	respond(w, userResponseFromService(user), err)
+	respond(h.log, w, userResponseFromService(user), err)
 }
 
 func (h *handler) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -180,12 +181,12 @@ func (h *handler) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	respondEmpty(w, h.application.DeleteUser(r.Context(), id))
+	respondEmpty(h.log, w, h.application.DeleteUser(r.Context(), id))
 }
 
 func (h *handler) listRooms(w http.ResponseWriter, r *http.Request) {
 	rooms, err := h.application.ListRooms(r.Context())
-	respond(w, roomsResponse(rooms), err)
+	respond(h.log, w, roomsResponse(rooms), err)
 }
 
 func (h *handler) createRoom(w http.ResponseWriter, r *http.Request) {
@@ -195,7 +196,7 @@ func (h *handler) createRoom(w http.ResponseWriter, r *http.Request) {
 	}
 
 	room, err := h.application.CreateRoom(r.Context(), service.Room{Name: request.Name, Capacity: request.Capacity})
-	respondCreated(w, roomResponseFromService(room), err)
+	respondCreated(h.log, w, roomResponseFromService(room), err)
 }
 
 func (h *handler) getRoom(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +206,7 @@ func (h *handler) getRoom(w http.ResponseWriter, r *http.Request) {
 	}
 
 	room, err := h.application.GetRoom(r.Context(), id)
-	respond(w, roomResponseFromService(room), err)
+	respond(h.log, w, roomResponseFromService(room), err)
 }
 
 func (h *handler) updateRoom(w http.ResponseWriter, r *http.Request) {
@@ -219,7 +220,7 @@ func (h *handler) updateRoom(w http.ResponseWriter, r *http.Request) {
 	}
 
 	room, err := h.application.UpdateRoom(r.Context(), id, service.Room{Name: request.Name, Capacity: request.Capacity})
-	respond(w, roomResponseFromService(room), err)
+	respond(h.log, w, roomResponseFromService(room), err)
 }
 
 func (h *handler) deleteRoom(w http.ResponseWriter, r *http.Request) {
@@ -227,12 +228,12 @@ func (h *handler) deleteRoom(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	respondEmpty(w, h.application.DeleteRoom(r.Context(), id))
+	respondEmpty(h.log, w, h.application.DeleteRoom(r.Context(), id))
 }
 
 func (h *handler) listBookings(w http.ResponseWriter, r *http.Request) {
 	bookings, err := h.application.ListBookings(r.Context())
-	respond(w, bookingsResponse(bookings), err)
+	respond(h.log, w, bookingsResponse(bookings), err)
 }
 
 func (h *handler) createBooking(w http.ResponseWriter, r *http.Request) {
@@ -242,7 +243,7 @@ func (h *handler) createBooking(w http.ResponseWriter, r *http.Request) {
 	}
 
 	booking, err := h.application.CreateBooking(r.Context(), request.toService())
-	respondCreated(w, bookingResponseFromService(booking), err)
+	respondCreated(h.log, w, bookingResponseFromService(booking), err)
 }
 
 func (h *handler) getBooking(w http.ResponseWriter, r *http.Request) {
@@ -252,7 +253,7 @@ func (h *handler) getBooking(w http.ResponseWriter, r *http.Request) {
 	}
 
 	booking, err := h.application.GetBooking(r.Context(), id)
-	respond(w, bookingResponseFromService(booking), err)
+	respond(h.log, w, bookingResponseFromService(booking), err)
 }
 
 func (h *handler) updateBooking(w http.ResponseWriter, r *http.Request) {
@@ -266,7 +267,7 @@ func (h *handler) updateBooking(w http.ResponseWriter, r *http.Request) {
 	}
 
 	booking, err := h.application.UpdateBooking(r.Context(), id, request.toServiceBooking())
-	respond(w, bookingResponseFromService(booking), err)
+	respond(h.log, w, bookingResponseFromService(booking), err)
 }
 
 func (h *handler) deleteBooking(w http.ResponseWriter, r *http.Request) {
@@ -274,7 +275,7 @@ func (h *handler) deleteBooking(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	respondEmpty(w, h.application.DeleteBooking(r.Context(), id))
+	respondEmpty(h.log, w, h.application.DeleteBooking(r.Context(), id))
 }
 
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -305,32 +306,36 @@ func decode(w http.ResponseWriter, r *http.Request, value any) bool {
 	return true
 }
 
-func respond[T any](w http.ResponseWriter, value T, err error) {
+func respond[T any](log zerolog.Logger, w http.ResponseWriter, value T, err error) {
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(log, w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, value)
 }
 
-func respondCreated[T any](w http.ResponseWriter, value T, err error) {
+func respondCreated[T any](log zerolog.Logger, w http.ResponseWriter, value T, err error) {
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(log, w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, value)
 }
 
-func respondEmpty(w http.ResponseWriter, err error) {
+func respondEmpty(log zerolog.Logger, w http.ResponseWriter, err error) {
 	if err != nil {
-		writeServiceError(w, err)
+		writeServiceError(log, w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func writeServiceError(w http.ResponseWriter, err error) {
+// writeServiceError maps the errors the application layer reports to status
+// codes. Anything it does not recognise is internal: the cause is logged and
+// the client gets a generic message, so database details never leak out.
+func writeServiceError(log zerolog.Logger, w http.ResponseWriter, err error) {
 	var unavailable *service.UnavailableError
+	var validation *service.ValidationError
 	switch {
 	case errors.As(err, &unavailable):
 		writeJSON(w, http.StatusConflict, errorResponse{
@@ -339,8 +344,11 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		})
 	case errors.Is(err, service.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	default:
+	case errors.As(err, &validation):
 		writeError(w, http.StatusBadRequest, err)
+	default:
+		log.Error().Err(err).Msg("request failed")
+		writeError(w, http.StatusInternalServerError, errors.New("internal server error"))
 	}
 }
 
