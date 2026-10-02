@@ -1,7 +1,65 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Бронирование комнат</title>
-<style>body{font:16px system-ui;margin:2rem auto;max-width:720px;color:#222}form{display:grid;gap:.7rem;grid-template-columns:repeat(2,1fr)}input,button,select{padding:.55rem;font:inherit}button{cursor:pointer;background:#155eef;color:white;border:0;border-radius:4px}#message{padding:.7rem 0}table{width:100%;border-collapse:collapse;margin-top:1.5rem}td,th{border-bottom:1px solid #ddd;padding:.5rem;text-align:left}@media(max-width:500px){form{grid-template-columns:1fr}}</style>
-<h1>Бронирование комнат</h1><p>Оставьте поле «Комната» пустым, чтобы выбрать наименьшую подходящую по вместимости.</p>
-<form id="form"><label>Пользователь <select id="user" required></select></label><label>Комната <select id="room"><option value="">Подобрать автоматически</option></select></label><label>Вместимость <input id="capacity" type="number" min="1" placeholder="для подбора"></label><label>Начало <input id="start" type="datetime-local" required></label><label>Конец <input id="end" type="datetime-local" required></label><label>Описание <input id="description"></label><button>Забронировать</button></form><div id="message"></div><table><thead><tr><th>Комната</th><th>Период</th><th>Описание</th></tr></thead><tbody id="bookings"></tbody></table>
+<style>body{font:16px system-ui;margin:2rem auto;max-width:860px;color:#222}form{display:grid;gap:.7rem;grid-template-columns:repeat(2,1fr)}input,button,select{padding:.55rem;font:inherit}button{cursor:pointer;background:#155eef;color:white;border:0;border-radius:4px}nav{display:flex;gap:.5rem;margin:1.2rem 0}nav button{background:#eef1f5;color:#222}nav button[aria-selected="true"]{background:#155eef;color:white}section[hidden]{display:none}.row-actions{display:flex;gap:.5rem;margin-top:.7rem}.row-actions button{background:#eef1f5;color:#222}.hint{color:#666;font-size:.9rem;margin:.4rem 0}#message{padding:.7rem 0;color:#0a7d32}#message.error{color:#b42318}table{width:100%;border-collapse:collapse;margin-top:1.5rem}td,th{border-bottom:1px solid #ddd;padding:.5rem;text-align:left}th:last-child,td:last-child{text-align:right;white-space:nowrap}td.empty{color:#666;text-align:center}td.cell-actions button{padding:.3rem .6rem;margin-left:.25rem;background:#eef1f5;color:#222}@media(max-width:600px){form{grid-template-columns:1fr}}</style>
+<h1>Бронирование комнат</h1>
+<div id="message" role="status"></div>
+<nav>
+  <button type="button" data-tab="users" aria-selected="true">Пользователи</button>
+  <button type="button" data-tab="rooms" aria-selected="false">Комнаты</button>
+  <button type="button" data-tab="bookings" aria-selected="false">Бронирования</button>
+</nav>
+
+<section id="tab-users">
+  <form id="user-form">
+    <label>Имя <input id="user-name" required></label>
+    <div class="row-actions">
+      <button id="user-submit">Создать</button>
+      <button type="button" id="user-cancel" hidden>Отмена</button>
+    </div>
+  </form>
+  <p class="hint" id="user-hint" hidden></p>
+  <table>
+    <thead><tr><th>ID</th><th>Имя</th><th></th></tr></thead>
+    <tbody id="users-body"></tbody>
+  </table>
+</section>
+
+<section id="tab-rooms" hidden>
+  <form id="room-form">
+    <label>Название <input id="room-name" required></label>
+    <label>Вместимость <input id="room-capacity" type="number" min="1" required></label>
+    <div class="row-actions">
+      <button id="room-submit">Создать</button>
+      <button type="button" id="room-cancel" hidden>Отмена</button>
+    </div>
+  </form>
+  <p class="hint" id="room-hint" hidden></p>
+  <table>
+    <thead><tr><th>ID</th><th>Название</th><th>Вместимость</th><th></th></tr></thead>
+    <tbody id="rooms-body"></tbody>
+  </table>
+</section>
+
+<section id="tab-bookings" hidden>
+  <form id="booking-form">
+    <label>Пользователь <select id="booking-user" required></select></label>
+    <label>Комната <select id="booking-room"></select></label>
+    <label>Вместимость <input id="booking-capacity" type="number" min="1" placeholder="для подбора"></label>
+    <label>Начало <input id="booking-start" type="datetime-local" required></label>
+    <label>Конец <input id="booking-end" type="datetime-local" required></label>
+    <label>Описание <input id="booking-description"></label>
+    <div class="row-actions">
+      <button id="booking-submit">Забронировать</button>
+      <button type="button" id="booking-cancel" hidden>Отмена</button>
+    </div>
+  </form>
+  <p class="hint" id="booking-hint" hidden></p>
+  <p class="hint">Оставьте «Комната» пустой, чтобы выбрать наименьшую подходящую по вместимости.</p>
+  <table>
+    <thead><tr><th>ID</th><th>Комната</th><th>Пользователь</th><th>Период</th><th>Описание</th><th></th></tr></thead>
+    <tbody id="bookings-body"></tbody>
+  </table>
+</section>
+
 <script>
 const $ = id => document.getElementById(id);
 const api = async (path, opts) => {
@@ -11,6 +69,8 @@ const api = async (path, opts) => {
   return body;
 };
 
+const state = {users: [], rooms: [], bookings: [], editing: {user: null, room: null, booking: null}};
+
 // Names come from user input, so every value reaches the page as text content
 // instead of markup.
 const cell = value => {
@@ -18,54 +78,282 @@ const cell = value => {
   td.textContent = value;
   return td;
 };
-const fill = (select, options) => {
-  select.replaceChildren(...options.map(option => new Option(option.label, option.value)));
+const button = (label, onClick) => {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.textContent = label;
+  element.onclick = onClick;
+  return element;
 };
-const row = cells => {
+const emptyRow = (columns, text) => {
+  const td = document.createElement('td');
+  td.colSpan = columns;
+  td.className = 'empty';
+  td.textContent = text;
   const tr = document.createElement('tr');
-  tr.append(...cells.map(cell));
+  tr.append(td);
   return tr;
 };
+const fill = (select, options, selected) => {
+  select.replaceChildren(...options.map(option => new Option(option.label, option.value)));
+  if (selected !== undefined) select.value = String(selected);
+};
+const period = booking =>
+  `${new Date(booking.start_time).toLocaleString()} — ${new Date(booking.end_time).toLocaleTimeString()}`;
+const toLocalInput = value => {
+  const date = new Date(value);
+  const pad = number => String(number).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
 
-async function load() {
-  const [users, rooms, bookings] = await Promise.all([api('/users'), api('/rooms'), api('/bookings')]);
-  fill($('user'), users.map(user => ({label: user.name, value: user.id})));
-  fill($('room'), [{label: 'Подобрать автоматически', value: ''},
-    ...rooms.map(room => ({label: `${room.name} (${room.capacity})`, value: room.id}))]);
-  const names = new Map(rooms.map(room => [room.id, room.name]));
-  $('bookings').replaceChildren(...bookings.map(booking => row([
-    names.get(booking.room_id) ?? booking.room_id,
-    `${new Date(booking.start_time).toLocaleString()} — ${new Date(booking.end_time).toLocaleTimeString()}`,
-    booking.description
-  ])));
+function say(text, isError) {
+  $('message').textContent = text;
+  $('message').className = isError ? 'error' : '';
 }
 
-$('form').onsubmit = async event => {
-  event.preventDefault();
-  const room = $('room').value;
-  const capacity = $('capacity').value;
-  const body = {
-    user_id: +$('user').value,
-    start_time: new Date($('start').value).toISOString(),
-    end_time: new Date($('end').value).toISOString(),
-    description: $('description').value
-  };
-  if (room) body.room_id = +room;
-  else if (capacity) body.capacity = +capacity;
+// run performs a request, reports failures in one place and keeps the tables in
+// sync with the server.
+async function run(action) {
   try {
-    await api('/bookings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-    $('message').textContent = 'Готово';
-    event.target.reset();
-    await load();
+    const result = await action();
+    await refresh();
+    return result;
   } catch (failure) {
     const suggestion = failure && failure.suggestion;
-    $('message').textContent = suggestion
+    say(suggestion
       ? `Комната занята. Подсказка: комната ${suggestion.room_id} на выбранное время.`
-      : (failure && failure.error) || 'Ошибка';
+      : (failure && failure.error) || 'Ошибка', true);
+  }
+  return undefined;
+}
+
+// fetchOne reloads a single record before editing it, so the form works with
+// the current server state and the record is checked for existence.
+async function fetchOne(path) {
+  try {
+    return await api(path);
+  } catch (failure) {
+    say((failure && failure.error) || 'Не удалось загрузить запись.', true);
+    return null;
+  }
+}
+
+async function refresh() {
+  const [users, rooms, bookings] = await Promise.all([api('/users'), api('/rooms'), api('/bookings')]);
+  state.users = users;
+  state.rooms = rooms;
+  state.bookings = bookings;
+  renderUsers();
+  renderRooms();
+  renderBookings();
+  renderBookingChoices();
+}
+
+function actionsCell(title, edit, remove) {
+  const td = document.createElement('td');
+  td.className = 'cell-actions';
+  td.append(button('Изменить', edit), button('Удалить', remove));
+  td.title = title;
+  return td;
+}
+
+function renderUsers() {
+  const body = $('users-body');
+  body.replaceChildren(...state.users.map(user => {
+    const tr = document.createElement('tr');
+    tr.append(cell(user.id), cell(user.name), actionsCell(
+      `Пользователь ${user.name}`,
+      () => editUser(user),
+      () => {
+        if (confirm(`Удалить пользователя «${user.name}»? Его бронирования тоже удалятся.`)) {
+          run(() => api(`/users/${user.id}`, {method: 'DELETE'}));
+        }
+      }
+    ));
+    return tr;
+  }));
+  if (!state.users.length) body.append(emptyRow(3, 'Пользователей пока нет. Создайте первого в форме выше.'));
+}
+
+function renderRooms() {
+  const body = $('rooms-body');
+  body.replaceChildren(...state.rooms.map(room => {
+    const tr = document.createElement('tr');
+    tr.append(cell(room.id), cell(room.name), cell(room.capacity), actionsCell(
+      `Комната ${room.name}`,
+      () => editRoom(room),
+      () => {
+        if (confirm(`Удалить комнату «${room.name}»? Её бронирования тоже удалятся.`)) {
+          run(() => api(`/rooms/${room.id}`, {method: 'DELETE'}));
+        }
+      }
+    ));
+    return tr;
+    }));
+  if (!state.rooms.length) body.append(emptyRow(4, 'Комнат пока нет. Создайте первую в форме выше.'));
+}
+
+function renderBookings() {
+  const body = $('bookings-body');
+  const roomNames = new Map(state.rooms.map(room => [room.id, room.name]));
+  const userNames = new Map(state.users.map(user => [user.id, user.name]));
+  body.replaceChildren(...state.bookings.map(booking => {
+    const tr = document.createElement('tr');
+    tr.append(cell(booking.id),
+      cell(roomNames.get(booking.room_id) ?? booking.room_id),
+      cell(userNames.get(booking.user_id) ?? booking.user_id),
+      cell(period(booking)),
+      cell(booking.description),
+      actionsCell(`Бронирование ${booking.id}`, () => editBooking(booking), () => {
+        if (confirm(`Удалить бронирование ${booking.id}?`)) {
+          run(() => api(`/bookings/${booking.id}`, {method: 'DELETE'}));
+        }
+      }));
+    return tr;
+  }));
+  if (!state.bookings.length) body.append(emptyRow(6, 'Бронирований пока нет.'));
+}
+
+function renderBookingChoices() {
+  const editing = state.editing.booking;
+  const rooms = state.rooms.map(room => ({label: `${room.name} (${room.capacity})`, value: room.id}));
+  fill($('booking-room'), editing ? rooms : [{label: 'Подобрать автоматически', value: ''}, ...rooms],
+    editing ? editing.room_id : '');
+  fill($('booking-user'), state.users.map(user => ({label: user.name, value: user.id})),
+    editing ? editing.user_id : undefined);
+}
+
+// formMode switches a form between create and update: prefix is the singular
+// form id, so user-submit, user-cancel and user-hint are all derived from it.
+function formMode(prefix, hint) {
+  const editing = state.editing[prefix];
+  $(`${prefix}-submit`).textContent = editing ? hint.submit : hint.create;
+  $(`${prefix}-cancel`).hidden = !editing;
+  $(`${prefix}-hint`).hidden = !editing;
+  $(`${prefix}-hint`).textContent = editing ? hint.editing : '';
+}
+
+async function editUser(user) {
+  const current = await fetchOne(`/users/${user.id}`);
+  if (!current) return;
+  state.editing.user = current;
+  $('user-name').value = current.name;
+  formMode('user', {create: 'Создать', submit: 'Сохранить', editing: `Редактирование пользователя ${current.id}`});
+}
+
+function cancelUser() {
+  state.editing.user = null;
+  $('user-form').reset();
+  formMode('user', {create: 'Создать', submit: 'Сохранить', editing: ''});
+}
+
+async function editRoom(room) {
+  const current = await fetchOne(`/rooms/${room.id}`);
+  if (!current) return;
+  state.editing.room = current;
+  $('room-name').value = current.name;
+  $('room-capacity').value = current.capacity;
+  formMode('room', {create: 'Создать', submit: 'Сохранить', editing: `Редактирование комнаты ${current.id}`});
+}
+
+function cancelRoom() {
+  state.editing.room = null;
+  $('room-form').reset();
+  formMode('room', {create: 'Создать', submit: 'Сохранить', editing: ''});
+}
+
+async function editBooking(booking) {
+  const current = await fetchOne(`/bookings/${booking.id}`);
+  if (!current) return;
+  state.editing.booking = current;
+  $('booking-capacity').value = '';
+  $('booking-start').value = toLocalInput(current.start_time);
+  $('booking-end').value = toLocalInput(current.end_time);
+  $('booking-description').value = current.description;
+  renderBookingChoices();
+  formMode('booking', {
+    create: 'Забронировать',
+    submit: 'Сохранить',
+    editing: `Редактирование бронирования ${current.id}. Комната выбирается явно.`
+  });
+}
+
+function cancelBooking() {
+  state.editing.booking = null;
+  $('booking-form').reset();
+  renderBookingChoices();
+  formMode('booking', {create: 'Забронировать', submit: 'Сохранить', editing: ''});
+}
+
+$('user-form').onsubmit = async event => {
+  event.preventDefault();
+  const editing = state.editing.user;
+  const name = $('user-name').value;
+  const saved = await run(() => editing
+    ? api(`/users/${editing.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name})})
+    : api('/users', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name})}));
+  if (saved) {
+    say(editing ? 'Пользователь обновлён' : 'Пользователь создан');
+    cancelUser();
   }
 };
 
-load().catch(failure => {
-  $('message').textContent = (failure && failure.error) || 'Сначала создайте пользователей и комнаты через API.';
+$('room-form').onsubmit = async event => {
+  event.preventDefault();
+  const editing = state.editing.room;
+  const payload = {name: $('room-name').value, capacity: +$('room-capacity').value};
+  const saved = await run(() => editing
+    ? api(`/rooms/${editing.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)})
+    : api('/rooms', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)}));
+  if (saved) {
+    say(editing ? 'Комната обновлена' : 'Комната создана');
+    cancelRoom();
+  }
+};
+
+$('booking-form').onsubmit = async event => {
+  event.preventDefault();
+  const editing = state.editing.booking;
+  const start = new Date($('booking-start').value);
+  const end = new Date($('booking-end').value);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    say('Укажите корректные дату и время начала и конца.', true);
+    return;
+  }
+  const payload = {
+    user_id: +$('booking-user').value,
+    start_time: start.toISOString(),
+    end_time: end.toISOString(),
+    description: $('booking-description').value
+  };
+  const room = $('booking-room').value;
+  const capacity = $('booking-capacity').value;
+  if (editing || room) payload.room_id = +room;
+  else if (capacity) payload.capacity = +capacity;
+  const saved = await run(() => editing
+    ? api(`/bookings/${editing.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)})
+    : api('/bookings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)}));
+  if (saved) {
+    say(editing ? 'Бронирование обновлено' : 'Бронирование создано');
+    cancelBooking();
+  }
+};
+
+$('user-cancel').onclick = cancelUser;
+$('room-cancel').onclick = cancelRoom;
+$('booking-cancel').onclick = cancelBooking;
+
+document.querySelectorAll('nav button').forEach(element => {
+  element.onclick = () => {
+    document.querySelectorAll('nav button').forEach(tab => {
+      tab.setAttribute('aria-selected', String(tab === element));
+    });
+    ['users', 'rooms', 'bookings'].forEach(kind => {
+      $(`tab-${kind}`).hidden = kind !== element.dataset.tab;
+    });
+  };
 });
+
+renderBookingChoices();
+refresh().catch(failure => say((failure && failure.error) || 'Не удалось загрузить данные.', true));
 </script></html>
