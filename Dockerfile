@@ -1,11 +1,11 @@
-FROM golang:1.23-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /room-booking ./cmd/server
 
-FROM alpine:3.21
+FROM alpine:3.22
 WORKDIR /app
 COPY --from=build /room-booking /app/room-booking
 EXPOSE 8080

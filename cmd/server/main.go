@@ -11,6 +11,7 @@ import (
 
 	"room-booking/internal/api"
 	"room-booking/internal/config"
+	"room-booking/internal/migrate"
 	"room-booking/internal/repository"
 	"room-booking/internal/service"
 
@@ -25,6 +26,12 @@ func main() {
 	}
 	applicationContext, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	if err = migrate.Up(cfg.DatabaseURL); err != nil {
+		log.Error().Err(err).Msg("migrations failed")
+		return
+	}
+	log.Info().Msg("migrations applied")
 
 	store, err := repository.New(applicationContext, cfg.DatabaseURL)
 	if err != nil {
