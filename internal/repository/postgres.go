@@ -14,8 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var ErrNotFound = errors.New("not found")
-var ErrConflict = errors.New("booking conflicts with an existing booking")
+var ErrNotFound = domain.ErrNotFound
+var ErrConflict = domain.ErrBookingConflict
 
 type Postgres struct{ pool *pgxpool.Pool }
 
@@ -63,8 +63,8 @@ func (p *Postgres) ListUsers(ctx context.Context) ([]domain.User, error) {
 	return items, rows.Err()
 }
 func (p *Postgres) UpdateUser(ctx context.Context, id int64, u domain.User) (domain.User, error) {
-	err := p.pool.QueryRow(ctx, `UPDATE users SET name=$2 WHERE id=$1 RETURNING id`, id, u.Name).Scan(&u.ID)
 	u.Name = strings.TrimSpace(u.Name)
+	err := p.pool.QueryRow(ctx, `UPDATE users SET name=$2 WHERE id=$1 RETURNING id`, id, u.Name).Scan(&u.ID)
 	return u, missing(err)
 }
 func (p *Postgres) DeleteUser(ctx context.Context, id int64) error {

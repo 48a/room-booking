@@ -1,29 +1,37 @@
 package domain
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+var (
+	ErrNotFound        = errors.New("not found")
+	ErrBookingConflict = errors.New("booking conflicts with an existing booking")
+)
 
 type User struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID   int64
+	Name string
 }
 
 type Room struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Capacity int    `json:"capacity"`
+	ID       int64
+	Name     string
+	Capacity int
 }
 
 type Booking struct {
-	ID          int64     `json:"id"`
-	RoomID      int64     `json:"room_id"`
-	UserID      int64     `json:"user_id"`
-	StartTime   time.Time `json:"start_time"`
-	EndTime     time.Time `json:"end_time"`
-	Description string    `json:"description"`
+	ID          int64
+	RoomID      int64
+	UserID      int64
+	StartTime   time.Time
+	EndTime     time.Time
+	Description string
 }
 
 type Suggestion struct {
-	RoomID int64     `json:"room_id"`
-	Start  time.Time `json:"start"`
-	End    time.Time `json:"end"`
+	RoomID int64
+	Start  time.Time
+	End    time.Time
 }

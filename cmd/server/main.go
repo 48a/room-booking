@@ -23,23 +23,32 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("configuration error")
 	}
-	ctx := context.Background()
-	store, err := repository.New(ctx, cfg.DatabaseURL)
+	applicationContext, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	store, err := repository.New(applicationContext, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatal().Err(err).Msg("database connection failed")
+		log.Error().Err(err).Msg("database connection failed")
+		return
 	}
 	defer store.Close()
 	router := api.NewRouter(service.New(store), log)
 	server := api.NewServer(cfg.Port, router)
+	serverErrors := make(chan error, 1)
 	go func() {
-		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatal().Err(err).Msg("server failed")
+		if serveErr := server.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			serverErrors <- serveErr
 		}
 	}()
 	log.Info().Str("port", cfg.Port).Msg("server started")
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
+
+	select {
+	case <-applicationContext.Done():
+	case serveErr := <-serverErrors:
+		log.Error().Err(serveErr).Msg("server failed")
+		return
+	}
+
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
