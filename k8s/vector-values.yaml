@@ -1,0 +1,37 @@
+role: Agent
+
+customConfig:
+  data_dir: /vector-data-dir
+  sources:
+    app:
+      type: kubernetes_logs
+      extra_label_selector: app=room-booking
+  transforms:
+    app_fields:
+      type: remap
+      inputs: [app]
+      source: |
+        event_time = .timestamp
+        message = to_string(.message) ?? ""
+        replica = .kubernetes.pod_name
+        parsed, err = parse_json(message)
+        if err == null {
+          . = parsed
+          .timestamp = del(.time)
+        } else {
+          . = {"timestamp": event_time, "message": message, "level": "info"}
+        }
+        .service = "app"
+        .environment = "minikube"
+        .replica = replica
+  sinks:
+    victoria_logs:
+      type: http
+      inputs: [app_fields]
+      uri: http://vls-victoria-logs-single-server.logging.svc.cluster.local:9428/insert/jsonline?_stream_fields=service,environment,replica&_msg_field=message&_time_field=timestamp
+      encoding:
+        codec: json
+      framing:
+        method: newline_delimited
+      healthcheck:
+        enabled: false

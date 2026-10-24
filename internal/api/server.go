@@ -13,6 +13,7 @@ import (
 	"room-booking/internal/service"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/rs/zerolog"
 )
 
@@ -118,8 +119,20 @@ type handler struct {
 
 func (h *handler) logRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h.log.Info().Str("method", r.Method).Str("path", r.URL.Path).Msg("request")
-		next.ServeHTTP(w, r)
+		start := time.Now()
+		response := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		next.ServeHTTP(response, r)
+		if r.URL.Path == "/health" {
+			return
+		}
+		event := h.log.Info()
+		if response.Status() >= http.StatusInternalServerError {
+			event = h.log.Error()
+		} else if response.Status() >= http.StatusBadRequest {
+			event = h.log.Warn()
+		}
+		event.Str("method", r.Method).Str("path", r.URL.Path).
+			Int("status", response.Status()).Int64("duration_ms", time.Since(start).Milliseconds()).Msg("request completed")
 	})
 }
 
@@ -243,6 +256,7 @@ func (h *handler) createBooking(w http.ResponseWriter, r *http.Request) {
 	}
 
 	booking, err := h.application.CreateBooking(r.Context(), request.toService())
+	h.logBookingResult("created", booking, err)
 	respondCreated(h.log, w, bookingResponseFromService(booking), err)
 }
 
@@ -267,6 +281,7 @@ func (h *handler) updateBooking(w http.ResponseWriter, r *http.Request) {
 	}
 
 	booking, err := h.application.UpdateBooking(r.Context(), id, request.toServiceBooking())
+	h.logBookingResult("updated", booking, err)
 	respond(h.log, w, bookingResponseFromService(booking), err)
 }
 
@@ -275,7 +290,27 @@ func (h *handler) deleteBooking(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	respondEmpty(h.log, w, h.application.DeleteBooking(r.Context(), id))
+	err := h.application.DeleteBooking(r.Context(), id)
+	if err == nil {
+		h.log.Info().Int64("booking_id", id).Msg("booking deleted")
+	}
+	respondEmpty(h.log, w, err)
+}
+
+func (h *handler) logBookingResult(action string, booking service.Booking, err error) {
+	if err == nil {
+		h.log.Info().Int64("booking_id", booking.ID).Int64("room_id", booking.RoomID).
+			Int64("user_id", booking.UserID).Msg("booking " + action)
+		return
+	}
+	var unavailable *service.UnavailableError
+	if errors.As(err, &unavailable) {
+		event := h.log.Warn().Int64("room_id", booking.RoomID).Int64("user_id", booking.UserID)
+		if unavailable.Suggestion != nil {
+			event = event.Int64("suggested_room_id", unavailable.Suggestion.RoomID)
+		}
+		event.Msg("booking unavailable")
+	}
 }
 
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {

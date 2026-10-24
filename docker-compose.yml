@@ -15,6 +15,8 @@ services:
 
   app:
     build: .
+    labels:
+      logging.service: app
     environment:
       APP_PORT: 8080
       DATABASE_URL: postgres://booking:booking@db:5432/booking?sslmode=disable
@@ -28,6 +30,26 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      vector:
+        condition: service_started
+
+  victoria-logs:
+    image: victoriametrics/victoria-logs:v1.53.0
+    command: ["-storageDataPath=/victoria-logs-data"]
+    ports:
+      - "9428:9428"
+    volumes:
+      - victoria_logs_data:/victoria-logs-data
+
+  vector:
+    image: timberio/vector:0.59.0-alpine
+    command: ["--config", "/etc/vector/vector.yaml"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./vector.yaml:/etc/vector/vector.yaml:ro
+    depends_on:
+      - victoria-logs
 
 volumes:
   postgres_data:
+  victoria_logs_data:

@@ -40,6 +40,7 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("database connection failed")
 	}
+	log.Info().Msg("database connected")
 	defer store.Close()
 	router := api.NewRouter(service.New(store), log)
 	server := api.NewServer(cfg.Port, router)

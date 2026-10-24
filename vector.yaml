@@ -1,0 +1,35 @@
+sources:
+  app:
+    type: docker_logs
+    include_labels: ["logging.service=app"]
+
+transforms:
+  app_fields:
+    type: remap
+    inputs: [app]
+    source: |
+      event_time = .timestamp
+      message = to_string(.message) ?? ""
+      replica = .container_name
+      parsed, err = parse_json(message)
+      if err == null {
+        . = parsed
+        .timestamp = del(.time)
+      } else {
+        . = {"timestamp": event_time, "message": message, "level": "info"}
+      }
+      .service = "app"
+      .environment = "local"
+      .replica = replica
+
+sinks:
+  victoria_logs:
+    type: http
+    inputs: [app_fields]
+    uri: "http://victoria-logs:9428/insert/jsonline?_stream_fields=service,environment,replica&_msg_field=message&_time_field=timestamp"
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    healthcheck:
+      enabled: false
