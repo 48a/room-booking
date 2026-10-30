@@ -66,6 +66,19 @@ func New(ctx context.Context, url string, opts Options) (*Postgres, error) {
 
 func (p *Postgres) Close() { p.pool.Close() }
 
+// RoomCounts reads both counts from the same database snapshot. EXISTS follows
+// the booking interval [start_time, end_time) and counts each room once.
+func (p *Postgres) RoomCounts(ctx context.Context) (total, occupied int64, err error) {
+	ctx, cancel := p.queryContext(ctx)
+	defer cancel()
+	err = p.pool.QueryRow(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE EXISTS (
+			SELECT 1 FROM bookings b WHERE b.room_id = r.id
+			AND b.start_time <= CURRENT_TIMESTAMP AND b.end_time > CURRENT_TIMESTAMP
+		)) FROM rooms r`).Scan(&total, &occupied)
+	return total, occupied, err
+}
+
 // queryContext bounds every statement so a stuck database cannot hold a request
 // open until the client gives up.
 func (p *Postgres) queryContext(ctx context.Context) (context.Context, context.CancelFunc) {

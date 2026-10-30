@@ -10,6 +10,10 @@ spec:
       app: postgres
   template:
     metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /metrics
+        prometheus.io/port: "9187"
       labels:
         app: postgres
     spec:
@@ -37,6 +41,26 @@ spec:
             exec:
               command: ["pg_isready", "-U", "booking", "-d", "booking"]
             periodSeconds: 5
+        - name: postgres-exporter
+          image: prometheuscommunity/postgres-exporter:v0.18.1
+          ports:
+            - name: metrics
+              containerPort: 9187
+          env:
+            - name: DATA_SOURCE_URI
+              value: 127.0.0.1:5432/booking?sslmode=disable
+            - name: DATA_SOURCE_USER
+              value: booking
+            - name: DATA_SOURCE_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: room-booking-secret
+                  key: POSTGRES_PASSWORD
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            periodSeconds: 10
   volumeClaimTemplates:
     - metadata:
         name: postgres-data

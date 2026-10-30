@@ -14,6 +14,7 @@ import (
 	"room-booking/internal/migrate"
 	"room-booking/internal/repository"
 	"room-booking/internal/service"
+	"room-booking/internal/telemetry"
 
 	"github.com/rs/zerolog"
 )
@@ -42,7 +43,9 @@ func main() {
 	}
 	log.Info().Msg("database connected")
 	defer store.Close()
-	router := api.NewRouter(service.New(store), log)
+	metrics := telemetry.New()
+	go metrics.CollectRooms(applicationContext, store, log)
+	router := api.NewRouter(service.New(store, metrics), log, metrics)
 	server := api.NewServer(cfg.Port, router)
 	serverErrors := make(chan error, 1)
 	go func() {

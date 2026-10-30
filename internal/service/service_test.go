@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"room-booking/internal/domain"
+	"room-booking/internal/telemetry"
 )
 
 var errStore = errors.New("store is down")
@@ -139,7 +140,7 @@ func TestCreateBookingRejectsInvalidInput(t *testing.T) {
 			t.Parallel()
 
 			store := newStoreStub()
-			_, err := New(store).CreateBooking(context.Background(), testCase.input)
+			_, err := New(store, telemetry.New()).CreateBooking(context.Background(), testCase.input)
 
 			var validation *ValidationError
 			if !errors.As(err, &validation) {
@@ -157,7 +158,7 @@ func TestCreateBookingRejectsUnknownUser(t *testing.T) {
 
 	start, end := bookingWindow()
 	store := newStoreStub()
-	_, err := New(store).CreateBooking(context.Background(), CreateBookingInput{
+	_, err := New(store, telemetry.New()).CreateBooking(context.Background(), CreateBookingInput{
 		UserID:    77,
 		Capacity:  capacityOf(2),
 		StartTime: start,
@@ -176,7 +177,7 @@ func TestCreateBookingPicksSmallestAvailableRoom(t *testing.T) {
 	store := newStoreStub()
 	store.available = []domain.Room{{ID: 1, Capacity: 4}, {ID: 2, Capacity: 8}}
 
-	booking, err := New(store).CreateBooking(context.Background(), CreateBookingInput{
+	booking, err := New(store, telemetry.New()).CreateBooking(context.Background(), CreateBookingInput{
 		UserID:    1,
 		Capacity:  capacityOf(2),
 		StartTime: start,
@@ -199,7 +200,7 @@ func TestCreateBookingRetriesNextRoomOnConflict(t *testing.T) {
 	store.available = []domain.Room{{ID: 1, Capacity: 4}, {ID: 2, Capacity: 8}}
 	failing := &conflictOnceStore{storeStub: store}
 
-	booking, err := New(failing).CreateBooking(context.Background(), CreateBookingInput{
+	booking, err := New(failing, telemetry.New()).CreateBooking(context.Background(), CreateBookingInput{
 		UserID:    1,
 		Capacity:  capacityOf(2),
 		StartTime: start,
@@ -225,7 +226,7 @@ func TestCreateBookingReportsUnavailableWhenEveryRoomIsBusy(t *testing.T) {
 	store.available = []domain.Room{{ID: 1, Capacity: 4}}
 	busy := &conflictOnceStore{storeStub: store}
 
-	_, err := New(busy).CreateBooking(context.Background(), CreateBookingInput{
+	_, err := New(busy, telemetry.New()).CreateBooking(context.Background(), CreateBookingInput{
 		UserID:    1,
 		Capacity:  capacityOf(2),
 		StartTime: start,
@@ -247,7 +248,7 @@ func TestCreateBookingByRoomSuggestsAlternative(t *testing.T) {
 	store.available = []domain.Room{{ID: 1, Capacity: 4}, {ID: 2, Capacity: 8}}
 	busy := &conflictOnceStore{storeStub: store}
 
-	_, err := New(busy).CreateBooking(context.Background(), CreateBookingInput{
+	_, err := New(busy, telemetry.New()).CreateBooking(context.Background(), CreateBookingInput{
 		UserID:    1,
 		RoomID:    int64Ptr(1),
 		StartTime: start,
@@ -277,7 +278,7 @@ func TestCreateBookingReportsInternalErrorWhenSuggestionLookupFails(t *testing.T
 	store.availableErr = errStore
 	busy := &conflictOnceStore{storeStub: store}
 
-	_, err := New(busy).CreateBooking(context.Background(), CreateBookingInput{
+	_, err := New(busy, telemetry.New()).CreateBooking(context.Background(), CreateBookingInput{
 		UserID:    1,
 		RoomID:    int64Ptr(1),
 		StartTime: start,
@@ -299,7 +300,7 @@ func TestUpdateBookingReportsConflictAsUnavailable(t *testing.T) {
 	store.updateErr = domain.ErrBookingConflict
 	store.available = []domain.Room{{ID: 1, Capacity: 4}, {ID: 2, Capacity: 8}}
 
-	_, err := New(store).UpdateBooking(context.Background(), 5, Booking{
+	_, err := New(store, telemetry.New()).UpdateBooking(context.Background(), 5, Booking{
 		RoomID:    1,
 		UserID:    1,
 		StartTime: start,
@@ -320,7 +321,7 @@ func TestUpdateBookingRequiresRoom(t *testing.T) {
 
 	start, end := bookingWindow()
 	store := newStoreStub()
-	_, err := New(store).UpdateBooking(context.Background(), 5, Booking{UserID: 1, StartTime: start, EndTime: end})
+	_, err := New(store, telemetry.New()).UpdateBooking(context.Background(), 5, Booking{UserID: 1, StartTime: start, EndTime: end})
 
 	var validation *ValidationError
 	if !errors.As(err, &validation) {
@@ -331,7 +332,7 @@ func TestUpdateBookingRequiresRoom(t *testing.T) {
 func TestValidationErrorsCoverEntities(t *testing.T) {
 	t.Parallel()
 
-	application := New(newStoreStub())
+	application := New(newStoreStub(), telemetry.New())
 	cases := []struct {
 		name string
 		call func() error

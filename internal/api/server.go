@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"room-booking/internal/service"
+	"room-booking/internal/telemetry"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -44,10 +45,13 @@ type Application interface {
 	DeleteBooking(context.Context, int64) error
 }
 
-func NewRouter(application Application, log zerolog.Logger) *Router {
+func NewRouter(application Application, log zerolog.Logger, metrics *telemetry.Metrics) *Router {
 	handler := &handler{application: application, log: log}
 	router := chi.NewRouter()
 	router.Use(handler.logRequest)
+	router.Use(handler.observeRequests(metrics))
+	router.Use(handler.recoverRequest)
+	router.Get("/metrics", metrics.ServeHTTP)
 	router.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -122,7 +126,7 @@ func (h *handler) logRequest(next http.Handler) http.Handler {
 		start := time.Now()
 		response := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 		next.ServeHTTP(response, r)
-		if r.URL.Path == "/health" {
+		if r.URL.Path == "/health" || r.URL.Path == "/metrics" {
 			return
 		}
 		event := h.log.Info()

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"room-booking/internal/service"
+	"room-booking/internal/telemetry"
 
 	"github.com/rs/zerolog"
 )
@@ -88,7 +89,7 @@ func TestCreateUserPassesRequestContextToApplication(t *testing.T) {
 	t.Parallel()
 
 	application := &applicationStub{}
-	router := NewRouter(application, zerolog.Nop())
+	router := NewRouter(application, zerolog.Nop(), telemetry.New())
 	request := httptest.NewRequest(http.MethodPost, "/api/users/", strings.NewReader(`{"name":"Anna"}`))
 	request = request.WithContext(context.WithValue(request.Context(), contextKey{}, "request value"))
 	response := httptest.NewRecorder()
@@ -114,7 +115,7 @@ func TestCreateUserPassesRequestContextToApplication(t *testing.T) {
 func TestCreateUserRejectsUnknownFields(t *testing.T) {
 	t.Parallel()
 
-	router := NewRouter(&applicationStub{}, zerolog.Nop())
+	router := NewRouter(&applicationStub{}, zerolog.Nop(), telemetry.New())
 	request := httptest.NewRequest(http.MethodPost, "/api/users/", strings.NewReader(`{"name":"Anna","role":"admin"}`))
 	response := httptest.NewRecorder()
 
@@ -153,7 +154,7 @@ func serveError(t *testing.T, application *failingApplication, method, path, bod
 	t.Helper()
 
 	var logs bytes.Buffer
-	router := NewRouter(application, zerolog.New(&logs))
+	router := NewRouter(application, zerolog.New(&logs), telemetry.New())
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")

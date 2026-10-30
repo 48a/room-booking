@@ -1,0 +1,71 @@
+rbac:
+  create: false
+serviceAccount:
+  create: true
+  name: victoria-metrics
+
+server:
+  fullnameOverride: victoria-metrics
+  retentionPeriod: 30d
+  persistentVolume:
+    size: 2Gi
+    storageClassName: standard
+  scrape:
+    enabled: true
+    config:
+      global:
+        scrape_interval: 15s
+        scrape_timeout: 5s
+        external_labels:
+          environment: minikube
+      scrape_configs:
+        - job_name: kubernetes-pods
+          kubernetes_sd_configs:
+            - role: pod
+              namespaces:
+                names: [default]
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+              action: keep
+              regex: "true"
+            - source_labels: [__meta_kubernetes_pod_phase]
+              action: keep
+              regex: Running
+            - source_labels: [__meta_kubernetes_pod_container_init]
+              action: drop
+              regex: "true"
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_port, __meta_kubernetes_pod_container_port_number]
+              action: keep_if_equal
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+              target_label: __metrics_path__
+              regex: (.+)
+            - source_labels: [__meta_kubernetes_namespace]
+              target_label: namespace
+            - source_labels: [__meta_kubernetes_pod_name]
+              target_label: pod
+            - source_labels: [__meta_kubernetes_pod_label_app]
+              target_label: service
+
+extraObjects:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: victoria-metrics-discovery
+      namespace: default
+    rules:
+      - apiGroups: [""]
+        resources: [pods]
+        verbs: [get, list, watch]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: victoria-metrics-discovery
+      namespace: default
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: victoria-metrics-discovery
+    subjects:
+      - kind: ServiceAccount
+        name: victoria-metrics
+        namespace: '{{ .Release.Namespace }}'

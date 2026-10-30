@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"room-booking/internal/domain"
+	"room-booking/internal/telemetry"
 )
 
 var ErrNotFound = domain.ErrNotFound
@@ -32,11 +33,12 @@ type Store interface {
 }
 
 type Service struct {
-	store Store
+	store   Store
+	metrics *telemetry.Metrics
 }
 
-func New(store Store) *Service {
-	return &Service{store: store}
+func New(store Store, metrics *telemetry.Metrics) *Service {
+	return &Service{store: store, metrics: metrics}
 }
 
 // These types form the application boundary. They have no transport
@@ -167,7 +169,19 @@ func (s *Service) DeleteRoom(ctx context.Context, id int64) error {
 	return storeError(s.store.DeleteRoom(ctx, id))
 }
 
-func (s *Service) CreateBooking(ctx context.Context, input CreateBookingInput) (Booking, error) {
+func (s *Service) CreateBooking(ctx context.Context, input CreateBookingInput) (result Booking, err error) {
+	mode := "not_applicable"
+	if input.RoomID != nil {
+		mode = "explicit"
+	} else if input.Capacity != nil {
+		mode = "auto"
+	}
+	defer func() {
+		s.metrics.BookingOperation("create", mode, bookingOutcome(err))
+		if err == nil {
+			s.metrics.BookingDuration(result.EndTime.Sub(result.StartTime))
+		}
+	}()
 	booking := domain.Booking{
 		UserID:      input.UserID,
 		StartTime:   input.StartTime,
@@ -222,6 +236,7 @@ func (s *Service) createBookingForRoom(ctx context.Context, booking domain.Booki
 		return bookingFromDomain(booking), err
 	}
 
+	s.metrics.BookingAlternative("create", suggestion != nil)
 	return bookingFromDomain(booking), &UnavailableError{Suggestion: suggestion}
 }
 
@@ -248,7 +263,8 @@ func (s *Service) ListBookings(ctx context.Context) ([]Booking, error) {
 	return bookingsFromDomain(bookings), storeError(err)
 }
 
-func (s *Service) UpdateBooking(ctx context.Context, id int64, booking Booking) (Booking, error) {
+func (s *Service) UpdateBooking(ctx context.Context, id int64, booking Booking) (result Booking, err error) {
+	defer func() { s.metrics.BookingOperation("update", "not_applicable", bookingOutcome(err)) }()
 	domainBooking := booking.toDomain()
 	domainBooking.Description = strings.TrimSpace(domainBooking.Description)
 	if err := validBooking(domainBooking); err != nil {
@@ -275,11 +291,30 @@ func (s *Service) UpdateBooking(ctx context.Context, id int64, booking Booking) 
 		return bookingFromDomain(domainBooking), err
 	}
 
+	s.metrics.BookingAlternative("update", suggestion != nil)
 	return bookingFromDomain(domainBooking), &UnavailableError{Suggestion: suggestion}
 }
 
-func (s *Service) DeleteBooking(ctx context.Context, id int64) error {
+func (s *Service) DeleteBooking(ctx context.Context, id int64) (err error) {
+	defer func() { s.metrics.BookingOperation("delete", "not_applicable", bookingOutcome(err)) }()
 	return storeError(s.store.DeleteBooking(ctx, id))
+}
+
+func bookingOutcome(err error) string {
+	var unavailable *UnavailableError
+	var validation *ValidationError
+	switch {
+	case err == nil:
+		return "success"
+	case errors.As(err, &unavailable):
+		return "unavailable"
+	case errors.As(err, &validation):
+		return "validation_error"
+	case errors.Is(err, ErrNotFound):
+		return "not_found"
+	default:
+		return "internal_error"
+	}
 }
 
 func validBooking(booking domain.Booking) error {
