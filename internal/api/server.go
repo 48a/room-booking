@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"room-booking/internal/config"
 	"room-booking/internal/service"
 	"room-booking/internal/telemetry"
 
@@ -48,6 +49,7 @@ type Application interface {
 func NewRouter(application Application, log zerolog.Logger, metrics *telemetry.Metrics) *Router {
 	handler := &handler{application: application, log: log}
 	router := chi.NewRouter()
+	router.Use(middleware.SetHeader("X-App-Version", config.AppVersion()))
 	router.Use(handler.logRequest)
 	router.Use(handler.observeRequests(metrics))
 	router.Use(handler.recoverRequest)

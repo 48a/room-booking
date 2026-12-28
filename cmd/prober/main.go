@@ -97,7 +97,7 @@ func (p *prober) probe() error {
 		!saved.StartTime.Equal(created.StartTime) || !saved.EndTime.Equal(created.EndTime) || saved.Description != created.Description {
 		return fmt.Errorf("прочитанное бронирование отличается от созданного")
 	}
-	if p.demoErrors && rand.Int()%4 == 0 {
+	if p.demoErrors && rand.Int()%2 == 0 {
 		// PostgreSQL не принимает нулевой символ в text. Ошибка записи
 		// учитывается приложением как HTTP 500 и booking internal_error.
 		input.StartTime = input.EndTime

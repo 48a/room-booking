@@ -11,6 +11,21 @@ import (
 	"time"
 )
 
+func TestBuildInfo(t *testing.T) {
+	for _, tc := range []struct{ version, want string }{
+		{"v1.2.3-rc.1+abc", `room_booking_build_info{version="v1.2.3-rc.1+abc"} 1`},
+		{"", `room_booking_build_info{version="dev"} 1`},
+	} {
+		t.Setenv("APP_VERSION", tc.version)
+		response := httptest.NewRecorder()
+		New().ServeHTTP(response, httptest.NewRequest("GET", "/metrics", nil))
+		body := response.Body.String()
+		if strings.Count(body, "room_booking_build_info{") != 1 || !strings.Contains(body, tc.want+"\n") {
+			t.Errorf("APP_VERSION=%q: expected a single %s in %s", tc.version, tc.want, body)
+		}
+	}
+}
+
 func TestRoomSnapshotFreshness(t *testing.T) {
 	m := New()
 	var out bytes.Buffer

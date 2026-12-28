@@ -27,6 +27,13 @@ type Config struct {
 	Database    Database
 }
 
+func AppVersion() string {
+	if version := os.Getenv("APP_VERSION"); version != "" {
+		return version
+	}
+	return "dev"
+}
+
 func Load() (Config, error) {
 	c := Config{
 		Port:        os.Getenv("APP_PORT"),

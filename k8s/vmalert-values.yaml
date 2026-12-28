@@ -1,0 +1,97 @@
+server:
+  fullnameOverride: vmalert
+  datasource:
+    url: http://victoria-metrics:8428
+  remoteWrite:
+    url: http://victoria-metrics:8428
+  remoteRead:
+    url: http://victoria-metrics:8428
+  notifier:
+    url: http://alertmanager:9093
+  config:
+    alerts:
+      groups:
+        - name: room-booking
+          interval: 30s
+          rules:
+            - alert: RoomBookingAPIHighLatency
+              expr: |
+                histogram_quantile(0.95,
+                  sum by (le) (increase(room_booking_http_request_duration_seconds_bucket{
+                    namespace="default",service="room-booking",route=~"/api/.*",status_class="2xx"
+                  }[5m]))
+                ) > 0.005
+              for: 5m
+              labels:
+                severity: warning
+                service: room-booking
+              annotations:
+                summary: "Высокая задержка API"
+                description: 'p95 успешных запросов за 5 минут — {{ $value }} с (порог 0.005 с).'
+
+            - alert: RoomBookingAPILowAvailability
+              expr: |
+                100 * (
+                  1 - (
+                    sum(increase(room_booking_http_requests_total{
+                      namespace="default",service="room-booking",route=~"/api/.*",status=~"5.."
+                    }[5m])) or vector(0)
+                  ) / sum(increase(room_booking_http_requests_total{
+                    namespace="default",service="room-booking",route=~"/api/.*"
+                  }[5m]))
+                ) < 95.5
+              for: 5m
+              labels:
+                severity: critical
+                service: room-booking
+              annotations:
+                summary: "Низкая доступность API"
+                description: 'Доля ответов без 5xx за 5 минут — {{ $value }}% (порог 95.5%).'
+
+            - alert: RoomBookingGoHighGoroutines
+              expr: go_goroutines{namespace="default",service="room-booking"} > 1000
+              for: 10m
+              labels:
+                severity: warning
+              annotations:
+                summary: "Много горутин"
+                description: 'Pod {{ $labels.pod }}: {{ $value }} горутин (порог 1000).'
+
+            - alert: RoomBookingGoHighHeap
+              expr: go_memstats_heap_alloc_bytes{namespace="default",service="room-booking"} > 256 * 1024 * 1024
+              for: 10m
+              labels:
+                severity: warning
+              annotations:
+                summary: "Большой heap Go"
+                description: 'Pod {{ $labels.pod }}: heap {{ printf "%.0f" $value }} байт (порог 256 MiB).'
+
+alertmanager:
+  enabled: true
+  fullnameOverride: alertmanager
+  extraVolumes:
+    - name: telegram
+      secret:
+        secretName: alertmanager-telegram
+  extraVolumeMounts:
+    - name: telegram
+      mountPath: /etc/alertmanager/telegram
+      readOnly: true
+  config:
+    route:
+      receiver: telegram
+      group_by: [alertname, service]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+    receivers:
+      - name: telegram
+        telegram_configs:
+          - bot_token_file: /etc/alertmanager/telegram/bot-token
+            chat_id_file: /etc/alertmanager/telegram/chat-id
+            send_resolved: true
+            parse_mode: ""
+            message: |-
+              {{ range .Alerts }}{{ if eq .Status "firing" }}ПРОБЛЕМА{{ else }}ВОССТАНОВЛЕНО{{ end }}: {{ .Annotations.summary }}
+              {{ .Annotations.description }}
+              {{ end }}

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"room-booking/internal/config"
+
 	"github.com/VictoriaMetrics/metrics"
 	"github.com/rs/zerolog"
 )
@@ -29,6 +31,7 @@ type Metrics struct {
 
 func New() *Metrics {
 	set := metrics.NewSet()
+	set.NewGauge(fmt.Sprintf(`room_booking_build_info{version=%q}`, config.AppVersion()), nil).Set(1)
 	m := &Metrics{
 		set:      set,
 		inFlight: set.NewGauge("room_booking_http_requests_in_flight", nil),

@@ -85,6 +85,25 @@ func (s *applicationStub) DeleteBooking(context.Context, int64) error {
 	return nil
 }
 
+func TestAppVersionHeader(t *testing.T) {
+	for _, tc := range []struct{ version, want string }{
+		{"v2", "v2"},
+		{"", "dev"},
+	} {
+		t.Setenv("APP_VERSION", tc.version)
+		router := NewRouter(&applicationStub{}, zerolog.Nop(), telemetry.New())
+		for _, path := range []string{"/", "/health", "/metrics", "/api/users/", "/missing"} {
+			request := httptest.NewRequest(http.MethodGet, path, nil)
+			request.Header.Set("X-App-Version", "client-value")
+			response := httptest.NewRecorder()
+			router.Handler().ServeHTTP(response, request)
+			if got := response.Result().Header.Get("X-App-Version"); got != tc.want {
+				t.Errorf("GET %s: X-App-Version = %q, want %q", path, got, tc.want)
+			}
+		}
+	}
+}
+
 func TestCreateUserPassesRequestContextToApplication(t *testing.T) {
 	t.Parallel()
 

@@ -19,6 +19,7 @@ services:
       logging.service: app
     environment:
       APP_PORT: 8080
+      APP_VERSION: "${APP_VERSION:-dev}"
       DATABASE_URL: postgres://booking:booking@db:5432/booking?sslmode=disable
     ports:
       - "8080:8080"
